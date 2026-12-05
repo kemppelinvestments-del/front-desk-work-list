@@ -94,8 +94,8 @@ async function replay(req, res) {
   try {
     const id = parseInt(req.query.id || '0', 10);
     const rows = id
-      ? await sql('SELECT id, to_char(created_at AT TIME ZONE 'America/New_York','Mon DD, HH12:MI AM') || ' ET' AS created_et, status, total_ms, events, work_list FROM showwork.runs WHERE id=$1', [id])
-      : await sql('SELECT id, to_char(created_at AT TIME ZONE 'America/New_York','Mon DD, HH12:MI AM') || ' ET' AS created_et, status, total_ms, events, work_list FROM showwork.runs ORDER BY id DESC LIMIT 1');
+      ? await sql("SELECT id, to_char(created_at AT TIME ZONE 'America/New_York','Mon DD, HH12:MI AM') || ' ET' AS created_et, status, total_ms, events, work_list FROM showwork.runs WHERE id=$1", [id])
+      : await sql("SELECT id, to_char(created_at AT TIME ZONE 'America/New_York','Mon DD, HH12:MI AM') || ' ET' AS created_et, status, total_ms, events, work_list FROM showwork.runs ORDER BY id DESC LIMIT 1");
     const recent = await sql("SELECT id, created_at, status, total_ms FROM showwork.runs ORDER BY id DESC LIMIT 8");
     res.status(200).json({ run: rows[0] || null, recent });
   } catch (e) { res.status(500).json({ error: String(e.message).slice(0, 200) }); }
