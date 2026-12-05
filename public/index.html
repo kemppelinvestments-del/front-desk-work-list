@@ -1,0 +1,114 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Front Desk to Work List: an app that shows its work</title>
+<style>
+:root{--ink:#1d2a24;--mut:#5d6b64;--bg:#f6f4ee;--card:#fff;--g:#1f6b4f;--warn:#b7791f;--bad:#b83a2e;--line:#dcd8cc}
+*{box-sizing:border-box}body{margin:0;font:16px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:var(--ink);background:var(--bg)}
+header{background:var(--g);color:#fff;padding:18px 20px}header h1{margin:0;font-size:22px}header p{margin:4px 0 0;opacity:.85;font-size:14px}
+main{max-width:1180px;margin:0 auto;padding:16px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:16px}
+@media(max-width:860px){main{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px}
+h2{font-size:16px;margin:0 0 8px}textarea{width:100%;height:230px;font:13px/1.4 ui-monospace,Menlo,monospace;border:1px solid var(--line);border-radius:8px;padding:8px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px}
+button{font:inherit;border:0;border-radius:8px;padding:9px 14px;background:var(--g);color:#fff;cursor:pointer}button.sec{background:#e7e3d8;color:var(--ink)}button:disabled{opacity:.5}
+label{font-size:14px;color:var(--mut)}
+.lanes{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--mut);margin-bottom:6px;text-align:center}
+.lanes div{background:#efece3;border-radius:6px;padding:4px}
+.flow{display:grid;align-items:start;grid-template-columns:repeat(4,1fr);gap:6px;row-gap:10px;position:relative}
+.box{border:2px solid var(--line);border-radius:10px;padding:8px;background:#fff;font-size:13px;opacity:.35;transition:all .25s}
+.box b{display:block;font-size:13px}.box .d{color:var(--mut);font-size:12px}.box .ms{float:right;font-size:11px;color:var(--mut)}
+.box.run{opacity:1;border-color:#7aa9e0;box-shadow:0 0 0 3px #d6e6fa}.box.ok{opacity:1;border-color:var(--g)}.box.warning,.box.recovered{opacity:1;border-color:var(--warn);background:#fff8ea}.box.failed{opacity:1;border-color:var(--bad);background:#fdeeee}
+.tag{display:none;font-size:10px;text-transform:uppercase;color:var(--mut)}
+@media(max-width:600px){.lanes{display:none}.flow{grid-template-columns:1fr}.box{grid-column:1!important}.tag{display:inline}}
+.out h3{font-size:14px;margin:12px 0 4px;color:var(--g)}.out ul{margin:0;padding-left:18px;font-size:14px}.flag{color:var(--bad);font-weight:600}
+.small{font-size:13px;color:var(--mut)}.pill{display:inline-block;padding:1px 8px;border-radius:99px;background:#efece3;font-size:12px}
+#status{font-size:14px;margin:8px 0}
+footer{max-width:1180px;margin:0 auto;padding:0 16px 30px;font-size:13px;color:var(--mut)}
+</style></head><body>
+<header><h1>Front Desk to Work List</h1><p>Paste a day's arrivals, departures and notes. The app builds the staff work list and the diagram shows what each part did, with real timings.</p></header>
+<main>
+<section class="card">
+<h2>1. Today's notes</h2>
+<textarea id="notes"></textarea>
+<div class="row"><button class="sec" data-s="a">Sample day A</button><button class="sec" data-s="b">Sample day B (tight turnover)</button><button class="sec" data-s="c">Broken notes</button></div>
+<div class="row"><label><input type="checkbox" id="brk"> Break the weather call (sends it to a dead address, to test failure handling)</label></div>
+<div class="row"><button id="go">Build work list</button></div>
+<p class="small">Sample notes only: the guests and amounts are made up. Real reservation data stays out of this public demo.</p>
+<div class="out" id="out"></div>
+</section>
+<section class="card">
+<h2>2. How it works <span class="pill" id="mode">waiting for a run</span></h2>
+<div class="lanes"><div>Page</div><div>Server</div><div>Database</div><div>Outside service</div></div>
+<div class="flow" id="flow"></div>
+<div id="status" class="small"></div>
+<div class="row"><button class="sec" id="replay">Replay last run</button>
+<label>Speed <select id="speed"><option value="slow">slow</option><option value="med" selected>medium</option><option value="fast">fast</option></select></label></div>
+<p class="small">Each box lights up when the server's event for that step arrives. Times are measured on the real run and never padded; Replay slows the playback down, not the run. Green = done, amber = a problem the app recovered from, red = the step failed and the run stopped there.</p>
+<div id="recent" class="small"></div>
+</section>
+</main>
+<footer>Built by Carter Kemppel with an AI coding agent (not on Replit): a page, a Node server on Vercel, a Postgres database (Neon free tier) and one outside service (Open-Meteo weather for Jonesville, NC). The work-list rules come from my campground daily work list skill. Parsing is plain code, not an AI model, so every line traces back to the notes. <a href="https://github.com/kemppelinvestments-del/front-desk-work-list">Source on GitHub</a></footer>
+<script>
+const SAMPLES={
+a:`Sat Jan 10 (sample)
+Arrivals
+ - Site 3, Marcus Tran, 3:30 PM, 30 amp, 24 ft camper. balance due $120
+ - Site 15, Priya & Joe Nandakumar, around 1, 50 amp 36 ft motorhome, paid
+ - Cabin 2, Hollis, 4 PM, paid
+Departures
+ - Site 3, Beck, 11 AM. paid
+ - Cabin 2, Alvarez, 11 AM. Said they broke the screen door
+ - Site 8, Kowalczyk, 10, $15 firewood unpaid
+Notes: fire ring at 15 cracked. Sewer cap missing site 3.`,
+b:`Fri Jan 16 (sample)
+Arrivals
+ - Site 7, Dana Whitfield, 12:30 PM, 50 amp, 40 ft fifth wheel. balance due $85
+ - Site 11, Lee, ~2pm, 30 amp, tent trailer, paid
+Departures
+ - Site 7, Garza, 11:30 AM, paid
+ - Site 4, Okafor, 9 AM. $40 late rent due
+ - Site 11, Patel, 1 PM, paid
+Notes: Water line leak by site 4 pedestal. Gate code changes Monday, tell arrivals.`,
+c:`random scribbles
+nothing useful here
+call back about the thing`};
+const STEPS=[['send','page','Send notes'],['receive','server','Receive'],['save_note','database','Save notes'],['parse','server','Read notes'],['weather','outside','Check weather'],['build','server','Build list'],['save_run','database','Save run'],['render','page','Show list']];
+const COL={page:1,server:2,database:3,outside:4};
+const flow=document.getElementById('flow');
+function reset(){flow.innerHTML='';for(const[id,l,n] of STEPS){const d=document.createElement('div');d.className='box';d.id='b_'+id;d.style.gridColumn=COL[l];d.innerHTML=`<span class="ms"></span><span class="tag">${l} · </span><b>${n}</b><span class="d">not run</span>`;flow.appendChild(d)}}
+reset();
+function mark(id,cls,detail,ms){const b=document.getElementById('b_'+id);if(!b)return;b.className='box '+cls;if(detail!=null)b.querySelector('.d').textContent=detail;if(ms!=null)b.querySelector('.ms').textContent=ms+' ms'}
+const notes=document.getElementById('notes');notes.value=SAMPLES.a;
+document.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{notes.value=SAMPLES[b.dataset.s]});
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function renderList(l){const o=document.getElementById('out');if(!l){o.innerHTML='<p class="flag">No work list: the run stopped. The diagram shows which step failed and why.</p>';return}
+const li=a=>a.length?'<ul>'+a.join('')+'</ul>':'<p class="small">None</p>';
+o.innerHTML=`<h2 style="margin-top:12px">${esc(l.title)}</h2><p class="small">Arrivals: ${l.counts.arrivals} | Departures: ${l.counts.departures} | Turnovers: ${l.counts.turnovers}</p>
+<h3>Turnovers</h3>${li(l.turnovers.map(t=>`<li><b>${esc(t.unit)}</b>: ${esc(t.out)}${t.check?' ('+esc(t.check)+')':''}, ${esc(t.in)}. ${esc(t.win)} ${t.flag?`<span class="flag">${t.flag}</span>`:''}</li>`))}
+<h3>Departures</h3>${li(l.departures.map(d=>`<li><b>${esc(d.unit)}</b> ${d.time?esc(d.time.label):'time not given'}: ${esc(d.name)}${d.extras?', '+esc(d.extras):''}. Check site, hookups and pet mess.</li>`))}
+<h3>Arrivals</h3>${li(l.arrivals.map(a=>`<li><b>${esc(a.unit)}</b> ${a.time?esc(a.time.label):'time not given'}: ${esc(a.name)}${a.extras?', '+esc(a.extras):''}${a.paid?', paid':''}</li>`))}
+<h3>Payments due</h3>${li(l.payments.map(p=>`<li><b>${esc(p.unit)}</b>: ${esc(p.name)} owes $${p.amount} (${esc(p.what)}), ${esc(p.when)}</li>`))}
+<h3>Maintenance and notices</h3>${li(l.maint.map(m=>`<li><b>${esc(m.unit)}</b>: ${esc(m.note)}${m.when?` <span class="flag">${esc(m.when)}</span>`:''}</li>`))}
+<h3>Questions</h3>${li(l.questions.map(q=>`<li>${esc(q)}</li>`))}`}
+function applyEvent(e){if(e.type==='start')mark(e.step,'run','working…');else if(e.type==='done')mark(e.step,e.status,e.detail,e.ms)}
+const go=document.getElementById('go'),st=document.getElementById('status');
+go.onclick=async()=>{go.disabled=true;reset();document.getElementById('out').innerHTML='';document.getElementById('mode').textContent='live run';
+const t0=performance.now();mark('send','run','sending…');const log=[];
+try{const r=await fetch('/api/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({notes:notes.value,breakWeather:document.getElementById('brk').checked})});
+mark('send','ok',`Sent ${notes.value.length} characters`,Math.round(performance.now()-t0));
+const rd=r.body.getReader();const dec=new TextDecoder();let buf='',end=null;
+for(;;){const{value,done}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});let i;while((i=buf.indexOf('\n'))>=0){const line=buf.slice(0,i);buf=buf.slice(i+1);if(!line.trim())continue;const e=JSON.parse(line);log.push(e);if(e.type==='end')end=e;else applyEvent(e)}}
+const r0=performance.now();if(end&&end.list){renderList(end.list);mark('render','ok',`Showed ${end.list.counts.arrivals+end.list.counts.departures} reservations and ${end.list.questions.length} questions`,Math.round(performance.now()-r0))}else{renderList(null);mark('render','failed','Nothing to show: an earlier step failed',0)}
+st.textContent=end?`Run #${end.runId??'?'} finished: ${end.status}. Total ${Math.round(performance.now()-t0)} ms from click to list.`:'The stream ended early.';
+}catch(err){mark('send','failed','Could not reach the server: '+err.message);st.textContent='Run failed before reaching the server.'}
+go.disabled=false;loadRecent()};
+document.getElementById('replay').onclick=async()=>{const r=await fetch('/api/run'+(window._rid?'?id='+window._rid:''));const j=await r.json();window._rid=null;if(!j.run){st.textContent='No runs saved yet.';return}
+reset();const run=j.run;const ev=run.events;document.getElementById('mode').textContent=`replay of run #${run.id}`;
+renderList(run.work_list);
+const sp={slow:900,med:550,fast:250}[document.getElementById('speed').value];
+mark('send','ok','Sent from the page (page timings are not saved)',null);
+let i=0;for(const e of ev){if(e.type==='end')continue;await new Promise(z=>setTimeout(z,sp));applyEvent(e);i++}
+await new Promise(z=>setTimeout(z,sp));if(run.work_list)mark('render','ok','Showed the list',null);else mark('render','failed','Nothing to show',null);
+st.textContent=`Replayed run #${run.id} (${run.status}, ${run.total_ms} ms on the server, saved ${run.created_et}). Replay waits ${sp} ms between events; the ms on each box are the real ones.`};
+async function loadRecent(){try{const j=await (await fetch('/api/run')).json();document.getElementById('recent').innerHTML='Recent runs: '+j.recent.map(x=>`<a href="#" data-id="${x.id}">#${x.id} ${x.status} ${x.total_ms} ms</a>`).join(' · ');document.querySelectorAll('[data-id]').forEach(a=>a.onclick=ev=>{ev.preventDefault();window._rid=a.dataset.id;document.getElementById('replay').click()})}catch(e){}}
+loadRecent();
+</script></body></html>
